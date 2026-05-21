@@ -1,0 +1,1579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>GeoExplorer — A Mapillary Geo-Guessing Adventure</title>
+
+<!-- Tailwind via CDN -->
+<script src="https://cdn.tailwindcss.com"></script>
+
+<!-- Mapillary JS -->
+<link href="https://unpkg.com/mapillary-js@4.1.0/dist/mapillary.css" rel="stylesheet" />
+<script src="https://unpkg.com/mapillary-js@4.1.0/dist/mapillary.js"></script>
+
+<!-- Leaflet -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- Google Font for premium typography -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<style>
+  :root {
+    --accent: #38bdf8;
+    --accent-2: #818cf8;
+    --bg-deep: #0b1120;
+  }
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: var(--bg-deep);
+    color: #e2e8f0;
+    font-family: 'Inter', system-ui, sans-serif;
+    overflow: hidden;
+  }
+  .font-display { font-family: 'Space Grotesk', sans-serif; }
+
+  /* Aurora background for menu/results screens */
+  .aurora {
+    position: absolute; inset: 0; overflow: hidden; z-index: 0;
+    background:
+      radial-gradient(circle at 20% 20%, rgba(56,189,248,0.15), transparent 40%),
+      radial-gradient(circle at 80% 30%, rgba(129,140,248,0.18), transparent 45%),
+      radial-gradient(circle at 50% 80%, rgba(236,72,153,0.12), transparent 40%),
+      linear-gradient(180deg, #0b1120 0%, #0f172a 100%);
+    animation: drift 20s ease-in-out infinite alternate;
+  }
+  @keyframes drift {
+    0%   { transform: translate3d(0,0,0) scale(1); }
+    100% { transform: translate3d(-2%, 2%, 0) scale(1.05); }
+  }
+
+  /* Glass panels */
+  .glass {
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    border: 1px solid rgba(255,255,255,0.08);
+    box-shadow:
+      0 10px 30px rgba(0,0,0,0.4),
+      inset 0 1px 0 rgba(255,255,255,0.06);
+  }
+  .glass-strong {
+    background: rgba(15, 23, 42, 0.75);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    border: 1px solid rgba(255,255,255,0.1);
+  }
+
+  /* Subtle gradient borders */
+  .ring-gradient {
+    position: relative;
+  }
+  .ring-gradient::before {
+    content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px;
+    background: linear-gradient(135deg, rgba(56,189,248,0.6), rgba(129,140,248,0.3), rgba(236,72,153,0.4));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude;
+    pointer-events: none;
+  }
+
+  /* Hover lift */
+  .lift { transition: transform .35s cubic-bezier(.2,.7,.2,1), box-shadow .35s ease; }
+  .lift:hover { transform: translateY(-4px); box-shadow: 0 20px 50px rgba(0,0,0,0.5); }
+
+  /* Energy bar pulse */
+  @keyframes pulseGlow {
+    0%, 100% { box-shadow: 0 0 16px rgba(56,189,248,0.5); }
+    50%      { box-shadow: 0 0 24px rgba(56,189,248,0.9); }
+  }
+  .energy-fill {
+    background: linear-gradient(90deg, #22d3ee, #38bdf8, #818cf8);
+    transition: width .5s cubic-bezier(.2,.7,.2,1);
+    animation: pulseGlow 2.4s ease-in-out infinite;
+  }
+  .energy-low {
+    background: linear-gradient(90deg, #ef4444, #f97316) !important;
+    animation: pulseGlow 1s ease-in-out infinite !important;
+  }
+
+  /* Mini map container */
+  #miniMapWrap {
+    transition: width .4s cubic-bezier(.2,.7,.2,1), height .4s cubic-bezier(.2,.7,.2,1),
+                opacity .3s ease, transform .3s ease;
+  }
+
+  /* Leaflet dark tweaks */
+  .leaflet-container {
+    background: #0f172a;
+    border-radius: 16px;
+    font-family: 'Inter', sans-serif;
+  }
+  .leaflet-control-attribution { display: none; }
+  .leaflet-control-zoom { border: none !important; }
+  .leaflet-control-zoom a {
+    background: rgba(15,23,42,0.85) !important;
+    color: #e2e8f0 !important;
+    border: 1px solid rgba(255,255,255,0.1) !important;
+    backdrop-filter: blur(8px);
+  }
+  .leaflet-control-zoom a:hover { background: rgba(56,189,248,0.4) !important; }
+
+  /* Custom markers */
+  .pin {
+    width: 28px; height: 28px; border-radius: 50%;
+    border: 3px solid #fff;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.6), 0 0 0 4px rgba(255,255,255,0.06);
+    position: relative;
+  }
+  .pin-guess { background: radial-gradient(circle at 30% 30%, #fca5a5, #dc2626); }
+  .pin-actual { background: radial-gradient(circle at 30% 30%, #86efac, #16a34a); }
+  .pin::after {
+    content: ""; position: absolute; left: 50%; top: 100%;
+    transform: translate(-50%, -2px) rotate(45deg);
+    width: 10px; height: 10px; background: inherit;
+    border-bottom: 3px solid #fff; border-right: 3px solid #fff;
+  }
+
+  /* Buttons */
+  .btn-primary {
+    background: linear-gradient(135deg, #0ea5e9, #6366f1);
+    color: white; font-weight: 600;
+    transition: all .25s ease;
+    box-shadow: 0 8px 20px rgba(14,165,233,0.4);
+  }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 12px 28px rgba(14,165,233,0.55); }
+  .btn-primary:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+
+  .btn-ghost {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.12);
+    transition: all .25s ease;
+  }
+  .btn-ghost:hover { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.25); }
+
+  /* Fade in */
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .fade-in { animation: fadeIn .5s ease both; }
+
+  /* Spinner */
+  .spinner {
+    width: 56px; height: 56px;
+    border: 3px solid rgba(255,255,255,0.12);
+    border-top-color: #38bdf8;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Mapillary viewer fills container */
+  #mapillaryViewer {
+    width: 100%; height: 100%;
+    background: #000;
+  }
+  /* Hide mapillary's own UI cover image while loading text shows */
+  .mapillary-cover-background { background-color: #0b1120 !important; }
+
+  /* Floating compass mark */
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px;
+    font-size: 11px; font-weight: 600; letter-spacing: .04em;
+    text-transform: uppercase;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.12);
+  }
+
+  /* Modal backdrop */
+  .modal-backdrop {
+    background: rgba(2,6,23,0.65);
+    backdrop-filter: blur(6px);
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 8px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.25); }
+
+  /* Toast */
+  .toast {
+    animation: slideDown .4s ease both;
+  }
+  @keyframes slideDown {
+    from { opacity: 0; transform: translate(-50%, -10px); }
+    to   { opacity: 1; transform: translate(-50%, 0); }
+  }
+</style>
+</head>
+<body>
+
+<!-- ====================== MODE SELECTION SCREEN ====================== -->
+<section id="screen-menu" class="absolute inset-0 z-30 flex flex-col items-center justify-center px-6">
+  <div class="aurora"></div>
+  <div class="relative z-10 max-w-5xl w-full">
+    <!-- Brand -->
+    <div class="text-center mb-10 fade-in">
+      <div class="inline-flex items-center gap-2 badge mb-4">
+        <span class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span>
+        Powered by Mapillary
+      </div>
+      <h1 class="font-display text-6xl md:text-7xl font-bold tracking-tight bg-clip-text text-transparent bg-gradient-to-br from-white via-sky-200 to-indigo-300">
+        Geo<span class="text-sky-400">Explorer</span>
+      </h1>
+      <p class="text-slate-400 mt-3 text-lg">Drop into a random corner of the world. Read the clues. Guess where you are.</p>
+    </div>
+
+    <!-- Mode cards -->
+    <div class="grid md:grid-cols-2 gap-6 fade-in" style="animation-delay:.1s">
+      <button id="btnClassic" class="glass ring-gradient lift rounded-2xl p-8 text-left group">
+        <div class="flex items-start justify-between mb-6">
+          <div class="w-14 h-14 rounded-2xl flex items-center justify-center bg-gradient-to-br from-sky-500/30 to-indigo-500/20 border border-white/10">
+            <!-- compass icon -->
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="w-7 h-7 text-sky-300">
+              <circle cx="12" cy="12" r="10"/>
+              <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" fill="currentColor" fill-opacity=".25"/>
+            </svg>
+          </div>
+          <span class="badge text-sky-300">Free Roam</span>
+        </div>
+        <h2 class="font-display text-2xl font-semibold mb-2">Classic Mode</h2>
+        <p class="text-slate-400 text-sm leading-relaxed">
+          Unlimited exploration. Walk the streets, look around, gather context, and commit to your guess when you feel certain.
+        </p>
+        <div class="mt-6 text-sky-300 text-sm font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+          Start exploring →
+        </div>
+      </button>
+
+      <button id="btnEnergy" class="glass ring-gradient lift rounded-2xl p-8 text-left group">
+        <div class="flex items-start justify-between mb-6">
+          <div class="w-14 h-14 rounded-2xl flex items-center justify-center bg-gradient-to-br from-amber-500/30 to-pink-500/20 border border-white/10">
+            <!-- bolt icon -->
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-7 h-7 text-amber-300">
+              <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>
+            </svg>
+          </div>
+          <span class="badge text-amber-300">100 Energy</span>
+        </div>
+        <h2 class="font-display text-2xl font-semibold mb-2">Energy Mode</h2>
+        <p class="text-slate-400 text-sm leading-relaxed">
+          Each step forward costs 5 energy. Looking around is free. Train your eye to deduce more from less.
+        </p>
+        <div class="mt-6 text-amber-300 text-sm font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+          Start the challenge →
+        </div>
+      </button>
+    </div>
+
+    <p class="text-center text-slate-500 text-xs mt-10 fade-in" style="animation-delay:.2s">
+      Built with Mapillary JS, Leaflet & Tailwind · 100% open street imagery
+    </p>
+  </div>
+</section>
+
+<!-- ====================== GAME SCREEN ====================== -->
+<section id="screen-game" class="absolute inset-0 z-10 hidden">
+  <!-- Mapillary fills full screen -->
+  <div id="mapillaryViewer"></div>
+
+  <!-- Loading overlay -->
+  <div id="loadingOverlay" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/90 z-50">
+    <div class="spinner mb-6"></div>
+    <div class="text-slate-300 font-display text-lg" id="loadingText">Dropping you somewhere on Earth…</div>
+    <div class="text-slate-500 text-sm mt-2">Loading street imagery</div>
+  </div>
+
+  <!-- Top HUD -->
+  <div class="absolute top-0 left-0 right-0 z-20 px-4 md:px-6 pt-4 pointer-events-none">
+    <div class="flex items-start justify-between gap-4">
+      <!-- Round info -->
+      <div class="glass rounded-2xl px-4 py-2.5 pointer-events-auto flex items-center gap-3">
+        <div class="w-8 h-8 rounded-full bg-gradient-to-br from-sky-500 to-indigo-500 flex items-center justify-center text-white text-xs font-bold">
+          <span id="roundNumber">1</span>
+        </div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Round</div>
+          <div class="font-display text-sm font-semibold" id="modeLabel">Classic</div>
+        </div>
+      </div>
+
+      <!-- Energy bar (energy mode only) -->
+      <div id="energyHud" class="flex-1 max-w-md hidden pointer-events-auto">
+        <div class="glass rounded-2xl px-4 py-3">
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-4 h-4 text-amber-300">
+                <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>
+              </svg>
+              <span class="text-xs uppercase tracking-wider text-slate-300 font-semibold">Energy</span>
+            </div>
+            <span class="text-sm font-bold tabular-nums"><span id="energyValue">100</span> <span class="text-slate-500 text-xs">/ 100</span></span>
+          </div>
+          <div class="h-2 bg-white/10 rounded-full overflow-hidden">
+            <div id="energyFill" class="energy-fill h-full rounded-full" style="width:100%"></div>
+          </div>
+          <div class="text-[10px] text-slate-400 mt-1.5">5 energy per step · rotating is free</div>
+        </div>
+      </div>
+
+      <!-- Top-right actions -->
+      <div class="flex items-center gap-2 pointer-events-auto">
+        <button id="btnQuit" class="glass rounded-xl px-3 py-2 text-xs font-medium hover:bg-white/10 transition" title="Back to menu">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-4 h-4">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+            <polyline points="16 17 21 12 16 7"/>
+            <line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mini map (bottom-right) -->
+  <div id="miniMapWrap" class="absolute bottom-4 right-4 z-20 w-72 h-48 md:w-80 md:h-56 hover:w-[28rem] hover:h-72 glass-strong ring-gradient rounded-2xl overflow-hidden shadow-2xl">
+    <div id="miniMap" class="w-full h-full"></div>
+    <!-- Instruction overlay when no guess -->
+    <div id="miniMapHint" class="absolute top-2 left-2 right-2 glass rounded-lg px-3 py-1.5 text-[11px] text-slate-300 pointer-events-none flex items-center gap-2">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-3.5 h-3.5 text-sky-300">
+        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+        <circle cx="12" cy="10" r="3"/>
+      </svg>
+      Click the map to place your guess
+    </div>
+  </div>
+
+  <!-- Guess button -->
+  <div class="absolute bottom-4 left-4 z-20 flex flex-col gap-2">
+    <button id="btnGuess" class="btn-primary rounded-xl px-6 py-3 font-display flex items-center gap-2 disabled:bg-slate-700" disabled>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-5 h-5">
+        <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 010-5 2.5 2.5 0 010 5z"/>
+      </svg>
+      Make Guess
+    </button>
+    <div id="guessHint" class="glass rounded-lg px-3 py-2 text-[11px] text-slate-300 max-w-xs">
+      Place a marker on the map to enable
+    </div>
+  </div>
+</section>
+
+<!-- ====================== RESULTS SCREEN ====================== -->
+<section id="screen-results" class="absolute inset-0 z-40 hidden flex flex-col">
+  <div class="aurora"></div>
+
+  <div class="relative z-10 flex-1 flex flex-col md:flex-row gap-4 p-4 md:p-6 overflow-auto">
+    <!-- Left: Results panel -->
+    <div class="md:w-[420px] flex flex-col gap-4 fade-in">
+      <!-- Score card -->
+      <div class="glass-strong ring-gradient rounded-2xl p-6">
+        <div class="badge mb-3" id="resultLocationName">Location</div>
+        <div class="text-slate-400 text-xs uppercase tracking-wider mb-1">Your guess was</div>
+        <div class="font-display text-5xl font-bold tabular-nums" id="distanceDisplay">— km</div>
+        <div class="text-sm text-slate-400 mt-1" id="distanceQualifier">away from the actual location</div>
+
+        <!-- Score ring -->
+        <div class="mt-6 flex items-center gap-4">
+          <div class="relative w-20 h-20">
+            <svg viewBox="0 0 36 36" class="w-20 h-20">
+              <path class="text-white/10" stroke="currentColor" stroke-width="3" fill="none"
+                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"/>
+              <path id="scoreRing" stroke="url(#scoreGrad)" stroke-width="3" fill="none" stroke-linecap="round"
+                stroke-dasharray="0, 100"
+                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"/>
+              <defs>
+                <linearGradient id="scoreGrad" x1="0" x2="1" y1="0" y2="1">
+                  <stop offset="0%" stop-color="#22d3ee"/>
+                  <stop offset="100%" stop-color="#818cf8"/>
+                </linearGradient>
+              </defs>
+            </svg>
+            <div class="absolute inset-0 flex items-center justify-center font-display font-bold text-lg" id="scoreText">0</div>
+          </div>
+          <div>
+            <div class="text-xs uppercase tracking-wider text-slate-400">Round score</div>
+            <div class="font-display text-2xl font-semibold"><span id="scorePoints">0</span> <span class="text-slate-500 text-sm">/ 5000</span></div>
+            <div class="text-xs text-slate-400" id="scoreVerdict">Try again</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- AI Detective Hint -->
+      <div class="glass rounded-2xl p-5">
+        <div class="flex items-center gap-2 mb-3">
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500/40 to-sky-500/40 flex items-center justify-center">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-4 h-4 text-sky-300">
+              <circle cx="11" cy="11" r="8"/>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+          </div>
+          <div>
+            <div class="font-display font-semibold text-sm">AI Detective Hint</div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-500">How you could have deduced it</div>
+          </div>
+        </div>
+        <p class="text-sm leading-relaxed text-slate-300" id="aiClueText">—</p>
+      </div>
+
+      <!-- Fun fact -->
+      <div class="glass rounded-2xl p-5">
+        <div class="flex items-center gap-2 mb-3">
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-pink-500/40 to-amber-400/30 flex items-center justify-center">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-4 h-4 text-amber-300">
+              <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+            </svg>
+          </div>
+          <div>
+            <div class="font-display font-semibold text-sm">Did you know?</div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-500">Fun fact about this place</div>
+          </div>
+        </div>
+        <p class="text-sm leading-relaxed text-slate-300" id="funFactText">—</p>
+      </div>
+
+      <!-- Actions -->
+      <div class="flex gap-3">
+        <button id="btnNext" class="btn-primary rounded-xl px-5 py-3 flex-1 font-display flex items-center justify-center gap-2">
+          Next Round
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-4 h-4">
+            <line x1="5" y1="12" x2="19" y2="12"/>
+            <polyline points="12 5 19 12 12 19"/>
+          </svg>
+        </button>
+        <button id="btnMenu" class="btn-ghost rounded-xl px-5 py-3 font-display">
+          Menu
+        </button>
+      </div>
+    </div>
+
+    <!-- Right: Big map -->
+    <div class="flex-1 glass-strong ring-gradient rounded-2xl overflow-hidden min-h-[400px] fade-in" style="animation-delay:.1s">
+      <div id="resultMap" class="w-full h-full"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================== TOAST ====================== -->
+<div id="toast" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 glass-strong rounded-xl px-4 py-2 text-sm font-medium toast"></div>
+
+<!-- ====================== JAVASCRIPT ====================== -->
+<script>
+"use strict";
+
+/* =========================================================================
+ *  CONFIG
+ * ========================================================================= */
+const MAPILLARY_TOKEN = "MLY|26981278371566874|40aa7000d16e0568b989b8a9d9ade5b0";
+
+/* =========================================================================
+ *  LOCATION DATABASE
+ *  Each entry: name, country, lat, lng, ai_clue, fun_fact.
+ *  Image IDs are resolved dynamically by querying Mapillary's Graph API for
+ *  the closest available image at game start — this avoids brittleness from
+ *  hardcoded IDs (which can be deleted/replaced upstream).
+ * ========================================================================= */
+const LOCATIONS = [
+  // ============================ EUROPE ============================
+  {
+    name: "Shibuya", country: "Tokyo, Japan",
+    lat: 35.6595, lng: 139.7005,
+    ai_clue: "Pay attention to the Japanese vertical signage and ubiquitous power lines overhead — Japan never buried its grid in cities. The yellow tactile paving and the orderly chaos of pedestrian crossings are signature Tokyo. Left-hand traffic and slim, narrow cars also point firmly to Japan.",
+    fun_fact: "Shibuya Crossing handles up to 3,000 pedestrians per single green light — it's the busiest pedestrian intersection on the planet, and at peak it choreographs more foot traffic in 90 seconds than many small towns see in a day."
+  },
+  {
+    name: "Eiffel Tower district", country: "Paris, France",
+    lat: 48.8584, lng: 2.2945,
+    ai_clue: "Cream-coloured Haussmannian limestone façades, wrought-iron balconies on the second and fifth floors, and zinc-roofed mansards are the visual fingerprint of Paris. Street name plaques are blue and white. Right-hand driving plus French signage rules out other Francophone capitals.",
+    fun_fact: "Gustave Eiffel built the tower as a 'temporary' attraction for the 1889 World's Fair — it was supposed to be dismantled after 20 years. It was only saved because the army discovered it made an excellent radio antenna."
+  },
+  {
+    name: "Times Square", country: "New York City, USA",
+    lat: 40.7580, lng: -73.9855,
+    ai_clue: "Yellow medallion taxis, gigantic LED billboards stacked vertically, and the distinctive black-and-white street signage with a green background give it away. Fire escapes zig-zagging across brick façades and the FDNY hydrants are classic Manhattan.",
+    fun_fact: "Times Square is named after The New York Times, which moved its headquarters there in 1904. Before that, it was called Longacre Square and was best known for horse stables."
+  },
+  {
+    name: "Reykjavik", country: "Iceland",
+    lat: 64.1466, lng: -21.9426,
+    ai_clue: "Brightly painted corrugated metal cladding on small houses, treeless volcanic landscape on the horizon, and the unmistakable Icelandic 'ð' and 'þ' letters on street signs. The light has a low, raking quality even at midday — high latitude.",
+    fun_fact: "Reykjavik is the world's northernmost capital of a sovereign state, and nearly 100% of its heating and electricity comes from renewable geothermal and hydroelectric sources."
+  },
+  {
+    name: "V&A Waterfront", country: "Cape Town, South Africa",
+    lat: -33.9036, lng: 18.4207,
+    ai_clue: "Look for Table Mountain's flat-topped silhouette dominating the skyline. Trilingual signage (English, Afrikaans, Xhosa), left-hand driving, and the South African Rand on price tags are dead giveaways. License plates start with 'CA' in the Cape region.",
+    fun_fact: "Table Mountain is one of the oldest mountains on Earth — roughly 260 million years old, six times older than the Himalayas — and home to more plant species than the entire United Kingdom."
+  },
+  {
+    name: "Red Square", country: "Moscow, Russia",
+    lat: 55.7539, lng: 37.6208,
+    ai_clue: "Cyrillic signage is unmistakable. The colourful onion domes of St. Basil's, the red brick crenellations of the Kremlin wall, and broad cobbled plazas point straight to Moscow. Lada and UAZ vehicles on the road are also strong tells.",
+    fun_fact: "Red Square's name has nothing to do with communism or its red bricks — the Russian word 'krasnaya' originally meant both 'red' and 'beautiful' in Old Russian, and the square was 'beautiful' long before it was red."
+  },
+  {
+    name: "Circular Quay", country: "Sydney, Australia",
+    lat: -33.8568, lng: 151.2153,
+    ai_clue: "The white sail-like shells of the Opera House and the steel arch of the Harbour Bridge are global icons. Left-hand driving, English signage with Australian spellings, and eucalyptus trees in nearby parks confirm Sydney.",
+    fun_fact: "The Sydney Opera House's roof is clad in over one million Swedish-made ceramic tiles — and despite looking white from afar, they're actually two subtly different shades arranged in a chevron pattern."
+  },
+  {
+    name: "Westminster", country: "London, United Kingdom",
+    lat: 51.5007, lng: -0.1246,
+    ai_clue: "Black taxis, red double-decker buses, and the gothic spires of the Palace of Westminster. Street names mounted on building walls (rather than poles), double-yellow no-parking lines, and left-hand driving all point to the UK — and Westminster narrows it to central London.",
+    fun_fact: "Big Ben is technically the name of the bell, not the tower — the tower itself was renamed the Elizabeth Tower in 2012 for Queen Elizabeth II's Diamond Jubilee."
+  },
+  {
+    name: "Copacabana", country: "Rio de Janeiro, Brazil",
+    lat: -22.9711, lng: -43.1822,
+    ai_clue: "The black-and-white Portuguese pavement wave pattern on the boardwalk is iconic Copacabana. Brazilian Portuguese signage (note the 'ç' and tildes), tropical mountains rising straight out of the city, and the green-and-yellow color palette in shops.",
+    fun_fact: "The wave-patterned promenade was designed by landscape architect Roberto Burle Marx in 1970, but the mosaic style itself dates back to Lisbon in the 1500s — Brazilian sailors brought it home."
+  },
+  {
+    name: "Khao San Road", country: "Bangkok, Thailand",
+    lat: 13.7590, lng: 100.4977,
+    ai_clue: "Thai script (curvy with circular loops) on signs, tuk-tuks, and the colourful tangle of electrical wires overhead are unmistakable. Buddhist shrines and 7-Eleven branding everywhere also signal Thailand. Left-hand driving narrows it down further.",
+    fun_fact: "Bangkok's full ceremonial name has 168 letters and holds the Guinness World Record for the longest place name — locals just call it 'Krung Thep', meaning 'City of Angels'."
+  },
+  {
+    name: "Brandenburg Gate", country: "Berlin, Germany",
+    lat: 52.5163, lng: 13.3777,
+    ai_clue: "The Ampelmännchen — that distinctive hat-wearing little man on pedestrian crossing signals — is unique to former East Germany. Cobbled streets, double rows of brass 'Stolpersteine' memorial plates, and crisp German signage point to Berlin.",
+    fun_fact: "The Brandenburg Gate stood inside the no-man's-land between East and West Berlin for 28 years — completely inaccessible to ordinary citizens of both sides until the Wall fell in 1989."
+  },
+  {
+    name: "Downtown Dubai", country: "Dubai, UAE",
+    lat: 25.1972, lng: 55.2744,
+    ai_clue: "Arabic script paired with English on every sign, the towering silhouette of the Burj Khalifa, immaculate wide boulevards lined with palm trees, and luxury European cars dominate the streetscape. Right-hand driving, and dusty haze on the horizon.",
+    fun_fact: "The Burj Khalifa is so tall (828m) that residents on the top floors observe Ramadan fasting hours up to three minutes longer than those at the base — the sun sets later up there."
+  },
+  {
+    name: "Jemaa el-Fnaa", country: "Marrakech, Morocco",
+    lat: 31.6258, lng: -7.9893,
+    ai_clue: "The terracotta-red walls of the medina, intricate zellige tilework, and Arabic and French dual signage point to Morocco. Look for ornate horseshoe arches, dense souk awnings, and storks nesting on minarets — classic Marrakech.",
+    fun_fact: "Marrakech's nickname 'The Red City' comes from an actual building ordinance: it has been law for centuries that buildings inside the medina walls must be painted in a specific terracotta shade."
+  },
+  {
+    name: "Golden Gate", country: "San Francisco, USA",
+    lat: 37.8076, lng: -122.4750,
+    ai_clue: "The unmistakable International Orange of the Golden Gate Bridge, steep hills falling into the bay, fog rolling in from the Pacific, and Victorian 'Painted Lady' houses are pure San Francisco. American signage but with that distinctive coastal-California vegetation.",
+    fun_fact: "The Golden Gate Bridge is painted continuously — a dedicated team of 38 painters works year-round just to keep up with the salt-air corrosion. They never actually finish."
+  },
+  {
+    name: "Gamla Stan", country: "Stockholm, Sweden",
+    lat: 59.3251, lng: 18.0710,
+    ai_clue: "Gamla Stan's narrow cobbled lanes, ochre and burnt-sienna painted façades, and cast-iron lanterns. Swedish signage uses 'å', 'ä', 'ö'. The city is built on islands, so water glints between buildings. Light has that crisp, northern quality.",
+    fun_fact: "Stockholm is spread across 14 islands connected by 57 bridges, and the city's metro system is often called 'the world's longest art gallery' — over 90 of its 100 stations are decorated by artists."
+  },
+  {
+    name: "Canal Belt", country: "Amsterdam, Netherlands",
+    lat: 52.3702, lng: 4.8952,
+    ai_clue: "Tall, narrow brick canal houses with hoist beams jutting from the gables, ubiquitous bicycles parked everywhere, and a dense network of bridges over still water. Dutch signage with 'IJ' digraphs, and trams sharing the road with cyclists.",
+    fun_fact: "Amsterdam's canal houses are narrow on purpose: historically, property tax was based on canal frontage width, so the wealthy built deep, tall, but slim homes — and added hoist beams to lift furniture through the front windows."
+  },
+  {
+    name: "Colosseum", country: "Rome, Italy",
+    lat: 41.8902, lng: 12.4922,
+    ai_clue: "The honey-coloured travertine of imperial ruins, ochre and burnt-sienna palazzo façades, narrow cobbled vicoli, and dark green Vespa scooters scream Rome. Italian signage with 'Via' and 'Piazza' prefixes confirms it.",
+    fun_fact: "The Colosseum could host mock naval battles — engineers flooded the arena floor and staged warships there in the 1st century. The wooden floor was a removable cover over a maze of trapdoors and elevators."
+  },
+  {
+    name: "Plaza Mayor", country: "Madrid, Spain",
+    lat: 40.4154, lng: -3.7074,
+    ai_clue: "Spanish signage with inverted question marks (¿), broad arcaded plazas in rusty red and cream tones, and the distinctive Madrid manhole covers ('Canal de Isabel II'). Right-hand driving, with the unique Madrid taxi livery: white with a red diagonal stripe.",
+    fun_fact: "Madrid sits at 667m above sea level — the highest capital city in the European Union — which is why the air feels so dry and the sunsets are so clear."
+  },
+  {
+    name: "Sagrada Família", country: "Barcelona, Spain",
+    lat: 41.4036, lng: 2.1744,
+    ai_clue: "Gaudí's organic, dripping spires are unmistakable, but the wider Eixample district's strict octagonal grid of chamfered intersections is also unique to Barcelona. Catalan signage appears alongside Spanish, with words like 'Carrer' instead of 'Calle'.",
+    fun_fact: "The Sagrada Família has been under construction since 1882 — for so long that Gaudí himself reportedly joked, 'My client is not in a hurry.' Completion is now targeted for 2026, the centenary of his death."
+  },
+  {
+    name: "Stephansplatz", country: "Vienna, Austria",
+    lat: 48.2085, lng: 16.3727,
+    ai_clue: "Imperial Habsburg-era façades in pastel yellow, white horse-drawn fiakers, ornate wrought iron, and tram lines threading between baroque palaces. German signage with Austrian touches ('Straße', 'Platz') confirms Vienna.",
+    fun_fact: "St. Stephen's Cathedral's roof has 230,000 glazed tiles forming the Habsburg double-headed eagle — and during WWII, a single ember from a nearby fire nearly destroyed the entire structure."
+  },
+  {
+    name: "Charles Bridge", country: "Prague, Czech Republic",
+    lat: 50.0865, lng: 14.4114,
+    ai_clue: "Red-tiled roofs cascading down to the Vltava, baroque spires everywhere, and the unique Czech diacritics (háčky like 'č', 'š', 'ř'). Trams glide silently on smooth tracks through cobbled squares.",
+    fun_fact: "Charles Bridge's foundation mortar was reportedly mixed with raw eggs to strengthen it — medieval villages across Bohemia were ordered to send cartloads of eggs to Prague during construction in the 14th century."
+  },
+  {
+    name: "Buda Castle", country: "Budapest, Hungary",
+    lat: 47.4961, lng: 19.0399,
+    ai_clue: "The wide, slow Danube splits the hilly Buda side from flat Pest. Look for the agglutinative Hungarian language (long compound words and double consonants), and the yellow Budapest trams. Distinctive thermal-bath architecture nearby.",
+    fun_fact: "Budapest sits on over 120 thermal springs, more than any other capital city in the world — and the largest, Széchenyi, pumps out enough hot water to fill an Olympic pool every two hours."
+  },
+  {
+    name: "Old Town Market", country: "Warsaw, Poland",
+    lat: 52.2497, lng: 21.0122,
+    ai_clue: "Warsaw's Old Town looks medieval but was meticulously rebuilt from rubble after WWII. Polish signage with characters like 'ł', 'ż', 'ć', red-and-white flags, and tall Soviet-era 'Palace of Culture' visible on the skyline.",
+    fun_fact: "Warsaw's Old Town is a UNESCO site not despite being a reconstruction but because of it — it's the only entry on the World Heritage list awarded specifically for the quality of its post-war rebuilding."
+  },
+  {
+    name: "Senate Square", country: "Helsinki, Finland",
+    lat: 60.1697, lng: 24.9521,
+    ai_clue: "The pale neoclassical façades of Senate Square in cool white and soft yellow. Bilingual Finnish/Swedish signs (note 'Katu' / 'Gatan' for street). The light is dim and silvery, and the cars are predominantly Volvos and Toyotas.",
+    fun_fact: "Helsinki was designed in the 1820s to look like St. Petersburg — Hollywood productions set in Cold War Russia have shot here for decades because the architecture is more 'Soviet' than modern Russia's."
+  },
+  {
+    name: "Karl Johans gate", country: "Oslo, Norway",
+    lat: 59.9139, lng: 10.7522,
+    ai_clue: "Mid-rise pastel buildings in muted Scandinavian palettes, Norwegian signage with 'æ', 'ø', 'å'. The light is crisp and northern; spruce-lined hills surround the city. Electric Teslas and Polestars dominate the traffic — Norway is the EV capital of the world.",
+    fun_fact: "Over 80% of new cars sold in Norway are now fully electric — the highest share on Earth — thanks to decades of tax exemptions funded by the country's vast North Sea oil wealth."
+  },
+  {
+    name: "Nyhavn", country: "Copenhagen, Denmark",
+    lat: 55.6797, lng: 12.5907,
+    ai_clue: "Nyhavn's row of brightly painted gabled townhouses lining a canal full of wooden boats is iconic. Danish signs with 'æ', 'ø', 'å'. Bicycles everywhere, but unlike Amsterdam, riders wear no helmets on dedicated wide cycle tracks.",
+    fun_fact: "Hans Christian Andersen lived in three different houses along Nyhavn — at Nos. 18, 20, and 67 — and wrote some of his most famous fairy tales overlooking the colourful waterfront."
+  },
+  {
+    name: "Acropolis", country: "Athens, Greece",
+    lat: 37.9715, lng: 23.7257,
+    ai_clue: "The Acropolis hill dominates the skyline; whitewashed buildings on hillsides stretch to the horizon. Greek alphabet on every sign (Σ, Π, Δ), arid Mediterranean vegetation, and motor scooters everywhere weaving through narrow streets.",
+    fun_fact: "The Parthenon's columns lean slightly inward and bulge in the middle — an optical correction so ancient Greeks designed that the temple appears perfectly straight to the human eye from below."
+  },
+  {
+    name: "Belém", country: "Lisbon, Portugal",
+    lat: 38.6916, lng: -9.2160,
+    ai_clue: "Black-and-white limestone calçada paving in wave patterns, pastel azulejo tiled façades, vintage yellow trams climbing steep hills, and Portuguese signage (with the unique nasal 'ã' and 'õ'). The Tagus river is wide and pale.",
+    fun_fact: "The original recipe for Pastéis de Belém — Portugal's beloved custard tarts — is over 180 years old, locked in a secret room in the bakery, and known to only three master pastry chefs at a time."
+  },
+  {
+    name: "Temple Bar", country: "Dublin, Ireland",
+    lat: 53.3456, lng: -6.2638,
+    ai_clue: "Red-brick Georgian terraces with brightly painted doors, English signage but with Gaelic underneath (look for the 'h' after consonants), and left-hand driving. Pubs everywhere with bilingual Irish/English names.",
+    fun_fact: "Dublin's famous brightly painted Georgian doors became colourful by happy accident — legend says wives painted their identical doors different colours so drunk husbands could find the right house."
+  },
+  {
+    name: "Royal Mile", country: "Edinburgh, Scotland",
+    lat: 55.9486, lng: -3.1838,
+    ai_clue: "Dark volcanic stone tenements, Edinburgh Castle perched on basalt crags, narrow alleys called 'closes', and Scots Gaelic on signage. Cars drive on the left, and the weather looks reliably grey.",
+    fun_fact: "Edinburgh's Old Town tenements were the world's first 'skyscrapers' — some reached 14 storeys high in the 1500s, packed with hundreds of residents stacked from rich (middle floors) to poor (top and basement)."
+  },
+  {
+    name: "Grand Place", country: "Brussels, Belgium",
+    lat: 50.8467, lng: 4.3525,
+    ai_clue: "The opulent gold-leaf-trimmed guild houses of the Grand Place are unmistakable. Brussels uses bilingual French/Dutch signage everywhere, with two spellings for every street. The skyline mixes medieval gothic with strikingly modern EU institution architecture.",
+    fun_fact: "Brussels has more than 80 comic book murals painted on building walls across the city — an official 'Comic Strip Route' celebrating Belgium's legacy as the birthplace of Tintin and the Smurfs."
+  },
+  {
+    name: "Bahnhofstrasse", country: "Zurich, Switzerland",
+    lat: 47.3744, lng: 8.5380,
+    ai_clue: "Pristine sandstone façades, blue trams gliding silently, German signage but with the distinctive Swiss 'ss' instead of 'ß', and pedestrian-only streets paved in dark granite. The Alps loom in the distance on clear days.",
+    fun_fact: "Beneath Bahnhofstrasse lies one of the most heavily guarded streets on Earth — kilometres of bank vaults storing a significant fraction of the world's gold reserves, including hundreds of tonnes belonging to foreign governments."
+  },
+  {
+    name: "Marienplatz", country: "Munich, Germany",
+    lat: 48.1374, lng: 11.5755,
+    ai_clue: "The neo-gothic New Town Hall is unmistakable. German signage with Bavarian touches, distinctive blue-and-white diamond patterns on flags, and a noticeably more ornate architectural style than northern Germany.",
+    fun_fact: "The Glockenspiel on Munich's New Town Hall performs daily at 11am and 12pm with 32 life-sized figures and 43 bells — and locals rank it as one of Europe's most overrated tourist attractions, with crowds standing for 12 minutes to watch."
+  },
+  {
+    name: "Speicherstadt", country: "Hamburg, Germany",
+    lat: 53.5436, lng: 9.9909,
+    ai_clue: "Massive red-brick warehouses on a grid of canals, German signage. Hamburg's port atmosphere is unmistakable — cranes on the horizon, freight everywhere, and a noticeably grittier, more industrial feel than Bavaria.",
+    fun_fact: "Speicherstadt is the largest warehouse district on Earth built on timber-pile foundations — over 3.5 million oak piles driven into the muddy Elbe banks hold up the entire UNESCO-listed neighbourhood."
+  },
+  {
+    name: "St. Mark's Square", country: "Venice, Italy",
+    lat: 45.4341, lng: 12.3388,
+    ai_clue: "Absolutely no cars — only foot traffic and boats. The Byzantine domes of St. Mark's Basilica are unique in Italy. Italian signage uses Venetian dialect words ('Calle' instead of 'Via'). Water laps directly against building walls.",
+    fun_fact: "Venice's iconic gondolas are required by law to be painted black — and every single one is built slightly asymmetrically so it travels in a straight line when rowed from a single side."
+  },
+  {
+    name: "Ponte Vecchio", country: "Florence, Italy",
+    lat: 43.7679, lng: 11.2531,
+    ai_clue: "The Ponte Vecchio's shops cantilevered over the Arno are iconic. Florence's terracotta-tiled roofs and the looming dome of the Duomo dominate views. Italian signage and the soft Tuscan light at sunset are classic.",
+    fun_fact: "The Vasari Corridor — a secret elevated passage built in 1565 — runs over Ponte Vecchio so the Medici family could walk between palaces without mingling with commoners. It was used by Mussolini and Hitler during a 1938 state visit."
+  },
+  {
+    name: "Duomo", country: "Milan, Italy",
+    lat: 45.4642, lng: 9.1900,
+    ai_clue: "Milan's gothic Duomo is bristling with thousands of pinnacles and statues, unmistakable. Glass-roofed Galleria Vittorio Emanuele II adjacent. Trams in pale yellow trundle past, Italian signage in a noticeably more business-suited, fashionable crowd than Rome.",
+    fun_fact: "Milan's Duomo took nearly 600 years to complete — and the final detail, the bronze main doors, were only installed in 1965, making it one of the longest-running construction projects in human history."
+  },
+  {
+    name: "Wawel", country: "Kraków, Poland",
+    lat: 50.0540, lng: 19.9354,
+    ai_clue: "Wawel Castle's mix of Romanesque, Gothic, and Renaissance towers above the Vistula. Polish signage with 'ł', 'ż', distinctive yellow-and-blue trams, and dense medieval lanes with cobbles. Less Soviet rebuilding than Warsaw — Kraków was largely spared.",
+    fun_fact: "Beneath Wawel Hill lies the Dragon's Den, a cave home to a legendary dragon — and a modern bronze sculpture outside breathes real fire every few minutes thanks to a hidden gas line."
+  },
+  {
+    name: "Tallinn Old Town", country: "Estonia",
+    lat: 59.4370, lng: 24.7536,
+    ai_clue: "Pristine medieval city walls and turrets in fairytale condition. Estonian signage uses lots of double vowels ('aa', 'ee', 'uu'). The Baltic light is pale and silvery; trams in St. Petersburg-style livery — but signs are in a Finno-Ugric, not Slavic, language.",
+    fun_fact: "Estonia is the most digitally advanced country on Earth — citizens can vote, file taxes, sign contracts, and even establish e-residency from anywhere in the world, all online in minutes."
+  },
+  {
+    name: "Riga Old Town", country: "Latvia",
+    lat: 56.9496, lng: 24.1052,
+    ai_clue: "Riga has Europe's densest concentration of Art Nouveau buildings — ornate plaster faces and floral garlands on façades. Latvian signage uses long macrons over vowels (ā, ē, ī). The Daugava river is wide and the architecture mixes German Hanseatic and Russian influences.",
+    fun_fact: "Riga's central market is housed in five enormous repurposed German Zeppelin hangars — among the largest market structures in Europe and a remnant of the city's brief stint as a WWI airship base."
+  },
+  {
+    name: "Vilnius Old Town", country: "Lithuania",
+    lat: 54.6797, lng: 25.2860,
+    ai_clue: "One of Europe's largest surviving medieval old towns, with baroque churches in pastel colours. Lithuanian signage uses nasal marks (ą, ę) and ogoneks. More densely Catholic in iconography than its Baltic neighbours.",
+    fun_fact: "The Vilnius neighbourhood of Užupis declared itself an independent republic in 1997, with its own president, army of 12, constitution, and even a tongue-in-cheek embassy programme."
+  },
+  {
+    name: "Old Town", country: "Bratislava, Slovakia",
+    lat: 48.1442, lng: 17.1097,
+    ai_clue: "Pastel baroque buildings, narrow cobbled lanes, and Slovak signage (similar to Czech but uses 'ô' and double accents). Bratislava Castle perches on a hill, and the Communist-era UFO-shaped bridge spans the Danube — a uniquely Slovak juxtaposition.",
+    fun_fact: "Bratislava is the only national capital that borders two other countries — Austria and Hungary — both reachable in under 20 minutes by car."
+  },
+  {
+    name: "Ribeira", country: "Porto, Portugal",
+    lat: 41.1407, lng: -8.6133,
+    ai_clue: "Steep terracotta-roofed houses stacked up granite hills along the Douro, the iconic double-deck iron Dom Luís I bridge, and Portuguese azulejo tiles covering entire building façades. The light reflects warm off the river even in winter.",
+    fun_fact: "Port wine is actually made and aged not in Porto but across the river in Vila Nova de Gaia — and by Portuguese law it can only be called 'Port' if it's been aged on that southern bank."
+  },
+  {
+    name: "Plaza de España", country: "Seville, Spain",
+    lat: 37.3772, lng: -5.9869,
+    ai_clue: "Plaza de España's semicircle of moorish-revival architecture, gleaming colorful tile panels (one for each Spanish province), and palm trees. Andalusian Spanish signage, intense Mediterranean light, and orange trees lining every street.",
+    fun_fact: "Seville's streets are lined with over 25,000 bitter orange trees — their fruit is too sour to eat but is exported to Britain to make almost all of the world's traditional marmalade."
+  },
+  {
+    name: "Vieux Port", country: "Marseille, France",
+    lat: 43.2951, lng: 5.3737,
+    ai_clue: "France's oldest port, with bobbing white sailboats in a horseshoe-shaped harbour. Buildings are in chalky Mediterranean ochre and pale pink — much warmer and more sun-bleached than northern France. Notre-Dame de la Garde basilica towers from a hill.",
+    fun_fact: "Marseille is France's oldest city, founded by Greek sailors from Phocaea around 600 BC — making it roughly 800 years older than Paris."
+  },
+  {
+    name: "Place Bellecour", country: "Lyon, France",
+    lat: 45.7578, lng: 4.8324,
+    ai_clue: "Place Bellecour is one of Europe's largest pedestrian squares, paved in red gravel. Lyon sits at the confluence of the Rhône and Saône, and its old town climbs the Fourvière hill, topped by a basilica. French signage, but with renaissance Italian-influenced architecture.",
+    fun_fact: "Lyon is laced with 'traboules' — secret pedestrian passageways through buildings used by silk workers in the 1800s and later by the French Resistance to evade Nazi patrols. About 40 are still open to the public."
+  },
+  {
+    name: "Promenade des Anglais", country: "Nice, France",
+    lat: 43.6951, lng: 7.2659,
+    ai_clue: "Pale, smooth pebble beaches (not sand), turquoise Mediterranean water, and the curved boulevard lined with palm trees and Belle Époque hotels in cream and pastel. French signage; warm, dry, and unmistakably the Côte d'Azur.",
+    fun_fact: "Nice's main promenade is named 'des Anglais' because in the 19th century, wealthy English aristocrats wintering there funded the boulevard's construction so they could stroll along the seafront in style."
+  },
+  {
+    name: "Galata Bridge", country: "Istanbul, Turkey",
+    lat: 41.0203, lng: 28.9740,
+    ai_clue: "Domed mosques with multiple slender minarets define every horizon. Bilingual Turkish signage uses dotted/undotted i (i and ı). The Bosphorus is full of ferries; men fish from the upper deck of the Galata Bridge while restaurants line the lower deck.",
+    fun_fact: "Istanbul is the only city on Earth that straddles two continents — and you can take a 15-minute ferry that crosses from Europe to Asia for less than the price of a coffee."
+  },
+  {
+    name: "Palace Square", country: "St. Petersburg, Russia",
+    lat: 59.9398, lng: 30.3146,
+    ai_clue: "Palace Square's vast cobbled expanse, the mint-green and white Winter Palace, the Alexander Column, and the curved General Staff Building. Cyrillic signage and a noticeably more European-imperial feel than Moscow's Asiatic-Russian style.",
+    fun_fact: "St. Petersburg was built on a swamp by Tsar Peter the Great using forced labour — tens of thousands of serfs died driving wooden piles into marsh to create the foundations of what became 'the Venice of the North'."
+  },
+
+  // ============================ NORTH AMERICA ============================
+  {
+    name: "Hollywood Boulevard", country: "Los Angeles, USA",
+    lat: 34.1014, lng: -118.3406,
+    ai_clue: "Wide American boulevards, palm trees, English signage, and the brass-and-pink terrazzo Walk of Fame stars in the sidewalk. The Hollywood Sign on the distant brown hills, and the Pacific haze — that signature LA atmosphere.",
+    fun_fact: "The Hollywood Sign originally read 'HOLLYWOODLAND' and was built as a temporary 1923 real estate billboard expected to last 18 months — the 'LAND' was removed in 1949."
+  },
+  {
+    name: "The Loop", country: "Chicago, USA",
+    lat: 41.8819, lng: -87.6278,
+    ai_clue: "The elevated 'L' train rumbles overhead on rusty steel viaducts. Chicago's grid is strictly orthogonal, with massive early-20th-century skyscrapers in beige limestone. Bilingual English/Spanish signage in some neighbourhoods.",
+    fun_fact: "Chicago invented the modern skyscraper — the 10-storey Home Insurance Building of 1885 is widely credited as the first building to use a steel-frame skeleton, making true high-rises possible."
+  },
+  {
+    name: "Pike Place", country: "Seattle, USA",
+    lat: 47.6097, lng: -122.3422,
+    ai_clue: "The red Pike Place Market sign with the giant clock is iconic. Seattle's hills, ferry-dotted Puget Sound, the Space Needle, and the perpetually damp grey light. Lots of independent coffee shops and grunge-leftover signage.",
+    fun_fact: "The very first Starbucks store still operates at Pike Place since 1971 — but it's the only one in the world allowed to keep the original 'topless mermaid' Starbucks logo on its sign."
+  },
+  {
+    name: "Beacon Hill", country: "Boston, USA",
+    lat: 42.3551, lng: -71.0657,
+    ai_clue: "Cobbled streets, gas-lit lamps, red-brick Federal-style row houses, and Boston Common's stately elms. American signage but with a noticeably old-European feel; the architectural texture is colonial, not Victorian or modern.",
+    fun_fact: "Boston's Acorn Street, often called the most-photographed street in America, was originally a service alley for the household servants of Beacon Hill's wealthy 19th-century families."
+  },
+  {
+    name: "National Mall", country: "Washington D.C., USA",
+    lat: 38.8893, lng: -77.0502,
+    ai_clue: "Vast open lawns, the white obelisk of the Washington Monument, and grand neoclassical marble museums. Strictly no skyscrapers — by law no building can exceed the Capitol's height. American flags everywhere.",
+    fun_fact: "Washington D.C. is laid out on a baroque-style radial street plan designed in 1791 by French engineer Pierre L'Enfant — the diagonal avenues cutting across the grid were inspired by Versailles."
+  },
+  {
+    name: "South Beach", country: "Miami, USA",
+    lat: 25.7825, lng: -80.1340,
+    ai_clue: "Pastel-pink, mint-green, and turquoise Art Deco hotel façades, palm trees, and the iconic curved neon signs. Bilingual English/Spanish everywhere — Miami feels half-Cuban. Royal palm trees and turquoise Atlantic in the background.",
+    fun_fact: "Miami Beach's Art Deco Historic District contains over 800 preserved 1930s buildings — the largest concentration of Art Deco architecture anywhere in the world."
+  },
+  {
+    name: "French Quarter", country: "New Orleans, USA",
+    lat: 29.9577, lng: -90.0644,
+    ai_clue: "Wrought-iron lacework balconies dripping with flowers, Spanish-colonial pastel façades, and uniquely European narrow streets in an otherwise grid-pattern American city. English signage with French street names ('Rue Royal', 'Rue Bourbon').",
+    fun_fact: "Despite its name, the French Quarter's architecture is mostly Spanish — devastating fires in 1788 and 1794 destroyed the French wooden buildings, and Spain (who ruled at the time) rebuilt in fire-resistant Spanish-colonial style."
+  },
+  {
+    name: "The Strip", country: "Las Vegas, USA",
+    lat: 36.1147, lng: -115.1728,
+    ai_clue: "The desert mountains in the background, palm trees lining wide boulevards, and giant kitsch casino façades replicating Paris, Venice, Egypt, and Rome. Even daytime light has that bleached, dusty Mojave quality.",
+    fun_fact: "The Las Vegas Strip is not actually in Las Vegas — most of it lies in the unincorporated town of Paradise, Nevada. The casinos avoid Las Vegas city taxes by being technically outside city limits."
+  },
+  {
+    name: "Downtown Toronto", country: "Canada",
+    lat: 43.6426, lng: -79.3871,
+    ai_clue: "The CN Tower's pencil-thin silhouette dominates the skyline. Bilingual English/French signage on federal items (mailboxes, official buildings). Streetcars on tracks, and the surrounding glass-clad condo forest — quintessential modern Toronto.",
+    fun_fact: "Toronto's underground PATH network is the largest subterranean shopping complex in the world — over 30 km of climate-controlled tunnels connecting 75 buildings, used by 200,000 commuters daily."
+  },
+  {
+    name: "Gastown", country: "Vancouver, Canada",
+    lat: 49.2840, lng: -123.1066,
+    ai_clue: "Cobbled streets, the famous steam clock, brick Victorian warehouses, and the North Shore mountains rising behind the harbour. Bilingual English/French on official signage; rainforest-green vegetation surrounds the city.",
+    fun_fact: "Gastown's steam clock looks Victorian but was actually built in 1977 — it's one of only a handful of working steam clocks in the world and was designed to vent excess steam from the underground heating system."
+  },
+  {
+    name: "Old Montreal", country: "Canada",
+    lat: 45.5075, lng: -73.5546,
+    ai_clue: "Cobblestone streets, French signage (with rare English secondary), grey limestone French-colonial buildings, and the silver dome of Bonsecours Market. The cars and shops feel North American but the streetscape is unmistakably Old World.",
+    fun_fact: "Montreal is the second-largest French-speaking city in the world after Paris — and under Quebec's Bill 101, all public signs must be in French, with English permitted only at smaller size."
+  },
+  {
+    name: "Zócalo", country: "Mexico City, Mexico",
+    lat: 19.4326, lng: -99.1332,
+    ai_clue: "The Zócalo is one of the world's largest city squares, dominated by the asymmetric stone Metropolitan Cathedral (sinking into the soft former-lake bed). Spanish signage with Mexican touches, dense old-colonial baroque architecture, and high altitude haze.",
+    fun_fact: "Mexico City is sinking by up to 50 cm per year because it sits on a drained lake bed — entire buildings now tilt visibly, including the Metropolitan Cathedral and the iconic Palace of Fine Arts."
+  },
+  {
+    name: "Habana Vieja", country: "Havana, Cuba",
+    lat: 23.1396, lng: -82.3528,
+    ai_clue: "Brightly painted but crumbling Spanish-colonial buildings with peeling paint, 1950s American cars in candy colours, and Spanish signage. Almost no advertising or international chains — visually frozen in time.",
+    fun_fact: "Havana has roughly 60,000 vintage American cars from the 1950s still in daily use — kept running for over 70 years through ingenious local engineering after the US trade embargo cut off all parts in 1960."
+  },
+  {
+    name: "Waikiki", country: "Honolulu, Hawaii",
+    lat: 21.2793, lng: -157.8295,
+    ai_clue: "Diamond Head's volcanic crater silhouette is unmistakable. Palm trees, turquoise Pacific, and American signage with frequent Hawaiian language ('mahalo', 'aloha'). High-rise hotels in a strangely linear band along a single beach.",
+    fun_fact: "Hawaii has only 13 letters in its alphabet — five vowels (a, e, i, o, u) and eight consonants (h, k, l, m, n, p, w, ʻ) — making it one of the smallest alphabets in any modern written language."
+  },
+
+  // ============================ SOUTH AMERICA ============================
+  {
+    name: "Plaza de Mayo", country: "Buenos Aires, Argentina",
+    lat: -34.6083, lng: -58.3712,
+    ai_clue: "Pink-painted Casa Rosada, wide Parisian-style boulevards, and grand European architecture — Buenos Aires often called 'the Paris of South America'. Spanish signage uses Argentine 'vos' constructions, and the famous black-and-yellow taxis are everywhere.",
+    fun_fact: "Avenida 9 de Julio in Buenos Aires is the widest avenue in the world — at 140 metres across with up to 18 lanes, it takes pedestrians multiple traffic light cycles to cross."
+  },
+  {
+    name: "Plaza de Armas", country: "Santiago, Chile",
+    lat: -33.4378, lng: -70.6504,
+    ai_clue: "The snow-capped Andes loom dramatically east of the city — unique to Santiago among capitals. Spanish signage with Chilean vocabulary, and the central plaza framed by the cathedral and colonial post office.",
+    fun_fact: "Chile is the longest country in the world from north to south — over 4,300 km — yet averages only 177 km wide, making it longer than the distance from London to Baghdad."
+  },
+  {
+    name: "Miraflores", country: "Lima, Peru",
+    lat: -12.1196, lng: -77.0298,
+    ai_clue: "Lima sits on dramatic cliffs above the Pacific. The light is perpetually grey-white from coastal fog ('garúa'). Spanish signage with Peruvian dialect, modern apartment towers along the coast contrasting with colonial centre nearby.",
+    fun_fact: "Lima is the second-largest desert city in the world (after Cairo) and goes years without measurable rainfall — yet it's perpetually overcast for most of the year due to the cold Humboldt Current offshore."
+  },
+  {
+    name: "La Candelaria", country: "Bogotá, Colombia",
+    lat: 4.5981, lng: -74.0758,
+    ai_clue: "Colonial colourful Spanish-colonial houses with wooden balconies, the Andes rising abruptly to the east (Monserrate at 3,150m visible above the city). Spanish signage; the air feels thin from the 2,640m altitude.",
+    fun_fact: "Bogotá's TransMilenio bus rapid transit moves over 2 million passengers daily — the busiest BRT system in the world — and inspired similar networks from Los Angeles to Mexico City."
+  },
+  {
+    name: "Old Town", country: "Quito, Ecuador",
+    lat: -0.2202, lng: -78.5128,
+    ai_clue: "Quito's old town is one of the largest and best-preserved historic centres in the Americas, with whitewashed colonial buildings and gilded baroque churches. The dramatic backdrop of Pichincha volcano is unmistakable; thin equatorial air at 2,850m.",
+    fun_fact: "Quito is the second-highest capital in the world at 2,850m and sits just 25 km from the equator — yet thanks to its altitude, daytime temperatures stay a mild 15–20°C year round."
+  },
+  {
+    name: "Avenida Paulista", country: "São Paulo, Brazil",
+    lat: -23.5614, lng: -46.6559,
+    ai_clue: "Towering modern office blocks line both sides of Avenida Paulista, a dense forest of skyscrapers stretching to the horizon. Brazilian Portuguese signage; significantly cooler and greyer than coastal Rio, and the scale is overwhelmingly metropolitan.",
+    fun_fact: "São Paulo has roughly 600 helicopters operating in its skies — the largest urban helicopter fleet on Earth — used by the wealthy to skip the city's notorious gridlock traffic."
+  },
+  {
+    name: "Plaza Murillo", country: "La Paz, Bolivia",
+    lat: -16.4955, lng: -68.1336,
+    ai_clue: "La Paz sits in a dramatic bowl-shaped canyon with red-brick houses cascading up steep walls. The snow-capped Illimani peak (6,438m) dominates. Spanish and Aymara signage, and the air is famously thin at 3,650m.",
+    fun_fact: "La Paz has a sprawling network of urban cable cars — the world's longest and highest such system — built because the city's vertical geography made roads impractical for daily commuting."
+  },
+  {
+    name: "Old City", country: "Montevideo, Uruguay",
+    lat: -34.9059, lng: -56.1948,
+    ai_clue: "Faded colonial European façades, wide grey beach promenade along the Río de la Plata (so wide the opposite shore is invisible). Spanish signage with Uruguayan 'sho/zho' pronunciation reflected in slang. Quiet, low-density compared to Buenos Aires.",
+    fun_fact: "Uruguay was the first country in the world to legalise recreational cannabis at a national level, and consistently ranks as one of the most progressive societies in Latin America."
+  },
+
+  // ============================ ASIA ============================
+  {
+    name: "Marina Bay", country: "Singapore",
+    lat: 1.2839, lng: 103.8607,
+    ai_clue: "Marina Bay Sands' three-tower hotel with the boat-shaped roof is unmistakable. Singapore is incredibly clean and tropical-modern: four official languages on signs (English, Mandarin, Malay, Tamil), and a near-total absence of litter or graffiti.",
+    fun_fact: "Singapore's Marina Bay was entirely man-made — engineers dammed off a section of sea and pumped it dry to create a freshwater reservoir surrounded by skyscrapers, finished in 2008."
+  },
+  {
+    name: "Tsim Sha Tsui", country: "Hong Kong",
+    lat: 22.2978, lng: 114.1722,
+    ai_clue: "Densely packed neon-and-LED signs in Traditional Chinese script jutting horizontally over narrow streets, towering apartment blocks rising up steep green hills, and the famous Star Ferry crossing Victoria Harbour. Left-hand driving (a British colonial legacy).",
+    fun_fact: "Hong Kong has more skyscrapers above 150m than any other city on Earth — over 550 of them — partly because the steep, mountainous terrain leaves only about 25% of the territory's land actually buildable."
+  },
+  {
+    name: "Gangnam", country: "Seoul, South Korea",
+    lat: 37.4979, lng: 127.0276,
+    ai_clue: "Hangul script (geometric circles and lines, very distinct from Chinese or Japanese characters), giant K-beauty and K-pop billboards, glassy modern skyscrapers, and a noticeably young, fashionable street crowd. Right-hand driving.",
+    fun_fact: "South Korea has the world's fastest average internet speed and the highest smartphone ownership rate — over 95% of adults — and Seoul subway carriages all have free Wi-Fi that works deep underground."
+  },
+  {
+    name: "Taipei 101", country: "Taipei, Taiwan",
+    lat: 25.0336, lng: 121.5645,
+    ai_clue: "The Taipei 101 tower's bamboo-segment design is unique. Traditional Chinese script (unlike Simplified used in mainland China), motor scooters dominating every street, and dense mid-rise tile-clad buildings everywhere. Tropical-humid haze.",
+    fun_fact: "Taipei 101 contains an enormous 660-tonne golden steel pendulum near its top — a 'tuned mass damper' that swings to counter typhoons and earthquakes, and is the only such damper in the world made viewable to tourists."
+  },
+  {
+    name: "KLCC", country: "Kuala Lumpur, Malaysia",
+    lat: 3.1579, lng: 101.7117,
+    ai_clue: "The twin silver Petronas Towers connected by a sky bridge are unmistakable. Malay signage (using Latin alphabet, called 'Bahasa Malaysia'), multilingual notices in Chinese and Tamil. Tropical, palm-fringed, with frequent monsoon downpours.",
+    fun_fact: "The Petronas Towers were the tallest buildings in the world from 1998 to 2004 — and remain the tallest twin towers, with their two-storey sky bridge actually free-floating to allow movement during high winds."
+  },
+  {
+    name: "Kota Tua", country: "Jakarta, Indonesia",
+    lat: -6.1352, lng: 106.8133,
+    ai_clue: "Faded Dutch-colonial buildings around Fatahillah Square in what's locally called 'Old Batavia'. Indonesian Bahasa signage (Latin alphabet), tropical humidity, and the chaotic mix of mopeds, becak rickshaws, and tile-roofed colonial façades.",
+    fun_fact: "Jakarta is sinking faster than any other major city on Earth — up to 25 cm per year in some neighbourhoods — and Indonesia is moving its entire capital city to a new, purpose-built one called Nusantara on Borneo."
+  },
+  {
+    name: "Intramuros", country: "Manila, Philippines",
+    lat: 14.5910, lng: 120.9758,
+    ai_clue: "Intramuros' Spanish-colonial stone walls and old churches are unique to Manila — a Latin American look in Southeast Asia. Filipino signage (Tagalog using Latin alphabet) with heavy English mix. Jeepneys (long, gaudy WWII-jeep-derived minibuses) are unmistakable.",
+    fun_fact: "Manila was a major link in the Spanish 'Manila Galleon' trade route from 1565 to 1815 — silver from Mexico was traded for Chinese silk and porcelain, making it one of the first truly global trade networks."
+  },
+  {
+    name: "Gateway of India", country: "Mumbai, India",
+    lat: 18.9220, lng: 72.8347,
+    ai_clue: "The basalt Gateway of India arch faces the Arabian Sea, with the Taj Mahal Palace Hotel adjacent. Bilingual Hindi (Devanagari script) and English signage, distinctive black-and-yellow Mumbai taxis (older Premier Padmini Fiats), and grand crumbling colonial architecture.",
+    fun_fact: "Mumbai's Dabbawala lunch delivery service handles 200,000 hot meals daily with virtually zero errors — its logistics have been studied by Harvard Business School and rated Six Sigma quality, all without computers."
+  },
+  {
+    name: "Connaught Place", country: "New Delhi, India",
+    lat: 28.6315, lng: 77.2167,
+    ai_clue: "Connaught Place's perfectly circular colonnaded Georgian-style colonnade is unique. Wide, leafy boulevards of New Delhi contrast sharply with Old Delhi's chaos. Hindi/English signage, green-and-yellow auto-rickshaws, and high-altitude pollution haze in winter.",
+    fun_fact: "New Delhi was designed by British architect Edwin Lutyens in the 1920s — and the central radial street plan was carefully calculated so that on Republic Day, the sun would rise directly behind the India Gate at a precise dawn moment."
+  },
+  {
+    name: "Cubbon Park", country: "Bangalore, India",
+    lat: 12.9762, lng: 77.5929,
+    ai_clue: "Bangalore is leafier, cooler, and noticeably more orderly than other Indian metros, thanks to its 920m elevation. Kannada script (rounded, distinctive) alongside English. Modern glass tech-park architecture appears alongside old British-era colonial buildings.",
+    fun_fact: "Bangalore is known as India's Silicon Valley and is home to over 8,500 tech companies — but it's also called 'Garden City' for its colonial-era parks and cool climate that drew British officers escaping the lowland heat."
+  },
+  {
+    name: "Durbar Square", country: "Kathmandu, Nepal",
+    lat: 27.7045, lng: 85.3076,
+    ai_clue: "Triple-tiered pagoda-style temples in dark red brick and intricately carved wood, with the Himalayan foothills rising in the background. Devanagari Nepali script on signage. The air is hazy and the architecture mixes Hindu and Buddhist iconography unique to Nepal.",
+    fun_fact: "Nepal's flag is the only non-rectangular national flag in the world — it's two stacked triangular pennants representing the Himalayan peaks and the moon and sun deities."
+  },
+  {
+    name: "Hoan Kiem Lake", country: "Hanoi, Vietnam",
+    lat: 21.0285, lng: 105.8542,
+    ai_clue: "Tangles of motor scooters dominate every street, French-colonial yellow stuccoed buildings, and Vietnamese signage (Latin alphabet with stacked diacritical marks — unique among Asian languages). Tropical-humid, with banyan trees and noodle stalls everywhere.",
+    fun_fact: "Vietnam has roughly one motorbike for every two people — over 45 million on the roads — and in rush-hour Hanoi, witnessing the choreographed chaos of scooters at an unmarked intersection is a tourist experience in itself."
+  },
+  {
+    name: "District 1", country: "Ho Chi Minh City, Vietnam",
+    lat: 10.7769, lng: 106.7009,
+    ai_clue: "Notre-Dame Cathedral and the ornate Saigon Central Post Office (designed by Gustave Eiffel's company) reveal the French-colonial layer beneath modern high-rises. Vietnamese script, even more motor scooters than Hanoi, and tropical south-Asian heat.",
+    fun_fact: "The Saigon Central Post Office, built in 1891, was designed by the same Eiffel firm that built the Tower in Paris — and is still a fully working post office, possibly the most beautiful one on Earth."
+  },
+  {
+    name: "Tel Aviv Promenade", country: "Israel",
+    lat: 32.0813, lng: 34.7681,
+    ai_clue: "Tel Aviv's Mediterranean beachfront and the distinctive white Bauhaus-style 'International Style' apartment buildings (Tel Aviv has the world's largest collection). Hebrew signage (right-to-left script) with frequent Arabic and English. Modern, secular, and Mediterranean.",
+    fun_fact: "Tel Aviv's 'White City' contains over 4,000 Bauhaus and International Style buildings — the largest such collection on Earth — built by German Jewish architects who fled the Nazis in the 1930s."
+  },
+  {
+    name: "Old City", country: "Jerusalem, Israel",
+    lat: 31.7767, lng: 35.2345,
+    ai_clue: "Jerusalem's mandate-era law requires all buildings to be clad in pale 'Jerusalem stone' (cream-coloured limestone), giving the entire city a uniform glow. Hebrew, Arabic, and English signage. The hilly Old City has narrow, stepped lanes.",
+    fun_fact: "Jerusalem stone has been quarried locally since biblical times — and a 1918 British Mandate ordinance still in force today requires every building façade in the city to be clad in it, even ultra-modern ones."
+  },
+  {
+    name: "Corniche", country: "Doha, Qatar",
+    lat: 25.3214, lng: 51.5310,
+    ai_clue: "Doha's curving Corniche faces a futuristic skyline of architecturally adventurous towers across West Bay. Arabic and English bilingual signage, dhow sailboats anchored offshore, immaculate landscaping, and the unmistakable dust-blue Gulf sky.",
+    fun_fact: "Qatar has the highest GDP per capita in the world — and Doha's skyline went from essentially flat to a forest of skyscrapers in barely 15 years, all powered by natural gas wealth from the world's largest gas field."
+  },
+  {
+    name: "Almaty Center", country: "Kazakhstan",
+    lat: 43.2389, lng: 76.8897,
+    ai_clue: "The snow-capped Tian Shan mountains tower south of the city. Cyrillic and Kazakh Latin signage, broad Soviet-era boulevards lined with apple trees (Almaty means 'father of apples'), and a mix of Russian-Orthodox and Central Asian architecture.",
+    fun_fact: "Genetic studies show that all modern apples descend from wild ancestors that grew in the Tian Shan mountains around Almaty — making this region the literal birthplace of every apple you've ever eaten."
+  },
+  {
+    name: "Gion", country: "Kyoto, Japan",
+    lat: 35.0036, lng: 135.7785,
+    ai_clue: "Two-storey dark wooden machiya townhouses, narrow stone-paved lanes, hanging lanterns, and traditional Japanese signage. Far more low-rise than Tokyo, with abundant temples and a noticeably more refined pre-modern atmosphere. Possible geiko sightings at dusk.",
+    fun_fact: "Kyoto was spared from atomic bombing in 1945 because U.S. Secretary of War Henry Stimson had honeymooned there decades earlier and personally insisted it be removed from the target list, citing its irreplaceable cultural heritage."
+  },
+  {
+    name: "Dotonbori", country: "Osaka, Japan",
+    lat: 34.6687, lng: 135.5031,
+    ai_clue: "Giant 3D illuminated signs (the running Glico man, the massive crab) tower above a narrow canal. Osaka feels louder, more colourful, and more chaotic than Tokyo, with a famously assertive local dialect (Kansai-ben) on signs. Left-hand driving.",
+    fun_fact: "Osaka's iconic Glico running-man neon sign has been continuously updated since 1935 and remains the most-photographed advertisement in Japan — the current version uses 140,000 LEDs and changes animation by season."
+  },
+
+  // ============================ AFRICA ============================
+  {
+    name: "Giza Pyramids", country: "Cairo, Egypt",
+    lat: 29.9792, lng: 31.1342,
+    ai_clue: "The three Pyramids of Giza and the Sphinx rise abruptly out of the desert at the very edge of Cairo's suburbs. Arabic signage, dusty sandstone everywhere, palm trees, and the constant honking of Cairo traffic in the background.",
+    fun_fact: "The Great Pyramid of Giza was the tallest human-made structure on Earth for nearly 3,800 years — only surpassed when Lincoln Cathedral's spire was completed in 1311."
+  },
+  {
+    name: "Sandton", country: "Johannesburg, South Africa",
+    lat: -26.1076, lng: 28.0567,
+    ai_clue: "Sandton's modern glass skyscrapers and the gleaming Nelson Mandela Square contrast with low-density suburbs of high walls and electric fences. English signage with eleven official languages possible. Left-hand driving and South African Rand.",
+    fun_fact: "Johannesburg is the largest city in the world that's not on a river, lake, or coastline — it was founded entirely because of the discovery of gold beneath what was previously empty veld in 1886."
+  },
+  {
+    name: "Nairobi CBD", country: "Kenya",
+    lat: -1.2864, lng: 36.8172,
+    ai_clue: "Modern mid-rise office towers, the iconic round Kenyatta International Convention Centre, English and Swahili signage, and left-hand driving (British colonial legacy). The city sits at 1,795m altitude, so the air is fresh despite being just south of the equator.",
+    fun_fact: "Nairobi is the only major capital city in the world with a national park inside it — Nairobi National Park, just 7 km from the city centre, hosts lions, giraffes, and rhinos with skyscrapers as their backdrop."
+  },
+  {
+    name: "Hassan II Mosque", country: "Casablanca, Morocco",
+    lat: 33.6082, lng: -7.6325,
+    ai_clue: "The Hassan II Mosque's 210m minaret (the world's second-tallest) rises directly over the Atlantic. Casablanca's Art Deco and Moorish-revival buildings, bilingual Arabic/French signage, and a noticeably more modern, business-like feel than Marrakech.",
+    fun_fact: "The Hassan II Mosque is one of the only mosques in Morocco open to non-Muslims — and its prayer hall floor is partially glass, so worshippers can pray while looking down at the Atlantic Ocean below."
+  },
+  {
+    name: "Sidi Bou Said", country: "Tunis, Tunisia",
+    lat: 36.8702, lng: 10.3417,
+    ai_clue: "The clifftop village of Sidi Bou Said is uniformly whitewashed with iconic blue doors, window frames, and wrought-iron grills overlooking the Mediterranean. Arabic and French bilingual signage, with bougainvillea spilling over walls — a North African colour scheme unique to this village.",
+    fun_fact: "Sidi Bou Said's distinctive blue-and-white colour scheme was made compulsory by a French baron, Rodolphe d'Erlanger, in the 1920s to preserve the village's character — and the rule is still strictly enforced today."
+  },
+
+  // ============================ OCEANIA ============================
+  {
+    name: "Federation Square", country: "Melbourne, Australia",
+    lat: -37.8180, lng: 144.9685,
+    ai_clue: "The deliberately fragmented and angular Federation Square architecture is unmistakable. Melbourne's trams (the largest urban tram network on Earth), English signage with Aussie spellings, left-hand driving, and Victorian-era cast-iron lacework on terrace houses.",
+    fun_fact: "Melbourne has the largest tram network of any city in the world — over 250 km of track — and the iconic green-and-yellow trams have been operating since 1885 without interruption."
+  },
+  {
+    name: "Auckland Waterfront", country: "New Zealand",
+    lat: -36.8443, lng: 174.7672,
+    ai_clue: "The Sky Tower's space-needle silhouette over a marina full of sailboats — Auckland is called the 'City of Sails'. English signage with Māori bilingual on official buildings, volcanic hills (Mt. Eden, One Tree Hill) visible everywhere, and left-hand driving.",
+    fun_fact: "Auckland sits on top of an active volcanic field with 53 volcanoes — and another eruption is geologically certain to happen, though no one knows when or which of the dormant cones will activate."
+  },
+  {
+    name: "Cuba Street", country: "Wellington, New Zealand",
+    lat: -41.2924, lng: 174.7755,
+    ai_clue: "Wellington's hilly compact downtown with brightly painted weatherboard cottages climbing the slopes. The harbour is dramatic and often windy. English with Māori bilingual signage on official items, left-hand driving, and very few high-rises by capital-city standards.",
+    fun_fact: "Wellington is the windiest major city in the world — average wind speeds top 20 km/h year-round, thanks to its position right in the path of the 'Roaring Forties' winds funnelled through Cook Strait."
+  },
+  {
+    name: "South Bank", country: "Brisbane, Australia",
+    lat: -27.4751, lng: 153.0186,
+    ai_clue: "Brisbane's South Bank includes a man-made beach (Streets Beach) right next to the river, the curved white pedestrian Goodwill Bridge, and a noticeably subtropical look with palm trees and jacarandas. Left-hand driving and Australian English signage.",
+    fun_fact: "Brisbane's South Bank features the only artificial inner-city beach in Australia — a 2,000 sq m chlorinated lagoon filled with white sand, free to use, and surrounded by tropical landscaping."
+  },
+  {
+    name: "Perth CBD", country: "Australia",
+    lat: -31.9523, lng: 115.8613,
+    ai_clue: "Perth's modern glass towers reflect against the wide Swan River; the city is famously the most isolated major city on Earth, with no other settlement over 100,000 people within 2,000 km. English signage, left-hand driving, and very dry, sunny light.",
+    fun_fact: "Perth is closer to Jakarta and Singapore than to Sydney — and it's the only city in the world where you can stand in the central business district and see a colony of black swans (which feature on Western Australia's flag) on the river beside you."
+  }
+];
+
+/* =========================================================================
+ *  GAME STATE
+ * ========================================================================= */
+const state = {
+  mode: null,             // "classic" | "energy"
+  round: 0,
+  totalScore: 0,
+  currentLocation: null,  // location object from LOCATIONS
+  currentImageId: null,
+  guess: null,            // { lat, lng } from Leaflet marker
+  energy: 100,
+  recentLocationIndices: [], // avoid immediate repeats
+  isFirstImageEvent: true,
+};
+
+/* =========================================================================
+ *  ELEMENT REFERENCES
+ * ========================================================================= */
+const $ = (id) => document.getElementById(id);
+const els = {
+  menu: $("screen-menu"),
+  game: $("screen-game"),
+  results: $("screen-results"),
+  btnClassic: $("btnClassic"),
+  btnEnergy: $("btnEnergy"),
+  btnGuess: $("btnGuess"),
+  btnNext: $("btnNext"),
+  btnQuit: $("btnQuit"),
+  btnMenu: $("btnMenu"),
+  loadingOverlay: $("loadingOverlay"),
+  loadingText: $("loadingText"),
+  energyHud: $("energyHud"),
+  energyValue: $("energyValue"),
+  energyFill: $("energyFill"),
+  miniMapHint: $("miniMapHint"),
+  guessHint: $("guessHint"),
+  roundNumber: $("roundNumber"),
+  modeLabel: $("modeLabel"),
+  resultLocationName: $("resultLocationName"),
+  distanceDisplay: $("distanceDisplay"),
+  distanceQualifier: $("distanceQualifier"),
+  scoreRing: $("scoreRing"),
+  scoreText: $("scoreText"),
+  scorePoints: $("scorePoints"),
+  scoreVerdict: $("scoreVerdict"),
+  aiClueText: $("aiClueText"),
+  funFactText: $("funFactText"),
+  toast: $("toast"),
+};
+
+/* =========================================================================
+ *  MAPILLARY VIEWER + LEAFLET MAP HANDLES
+ * ========================================================================= */
+let mapillaryViewer = null;
+let miniMap = null;
+let miniMapMarker = null;
+let resultMap = null;
+
+/* =========================================================================
+ *  UI HELPERS
+ * ========================================================================= */
+function showScreen(name) {
+  els.menu.classList.add("hidden");
+  els.game.classList.add("hidden");
+  els.results.classList.add("hidden");
+  if (name === "menu") els.menu.classList.remove("hidden");
+  if (name === "game") els.game.classList.remove("hidden");
+  if (name === "results") els.results.classList.remove("hidden");
+}
+
+function showToast(msg, ms = 2200) {
+  els.toast.textContent = msg;
+  els.toast.classList.remove("hidden");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => els.toast.classList.add("hidden"), ms);
+}
+
+function setLoading(visible, text) {
+  if (text) els.loadingText.textContent = text;
+  els.loadingOverlay.style.display = visible ? "flex" : "none";
+}
+
+/* =========================================================================
+ *  LOCATION HELPERS
+ * ========================================================================= */
+function pickRandomLocation() {
+  // Avoid repeating any of the last few locations
+  const recent = new Set(state.recentLocationIndices);
+  const candidates = LOCATIONS.map((_, i) => i).filter(i => !recent.has(i));
+  const pool = candidates.length ? candidates : LOCATIONS.map((_, i) => i);
+  const idx = pool[Math.floor(Math.random() * pool.length)];
+  state.recentLocationIndices.push(idx);
+  if (state.recentLocationIndices.length > 5) state.recentLocationIndices.shift();
+  return LOCATIONS[idx];
+}
+
+/**
+ * Find a Mapillary image near the given coordinates. Tries progressively
+ * larger bounding boxes until something is found, or gives up.
+ */
+async function findImageNear(lat, lng) {
+  const radii = [0.003, 0.008, 0.02, 0.05, 0.1]; // ~300m, 800m, 2km, 5km, 10km
+  for (const r of radii) {
+    const bbox = `${lng - r},${lat - r},${lng + r},${lat + r}`;
+    const url = `https://graph.mapillary.com/images?access_token=${MAPILLARY_TOKEN}` +
+                `&fields=id,computed_geometry,captured_at&bbox=${bbox}&limit=30`;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const items = data?.data || [];
+      if (items.length === 0) continue;
+      // Prefer the most recent image with geometry for the best experience
+      const sorted = items
+        .filter(it => it.computed_geometry)
+        .sort((a, b) => (b.captured_at || 0) - (a.captured_at || 0));
+      const pick = sorted[0] || items[0];
+      if (pick?.id) return pick.id;
+    } catch (e) {
+      console.warn("Mapillary image search failed at radius", r, e);
+    }
+  }
+  return null;
+}
+
+/* =========================================================================
+ *  GEOMETRY — HAVERSINE
+ * ========================================================================= */
+function haversineDistanceKm(lat1, lng1, lat2, lng2) {
+  const R = 6371; // km
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+            Math.sin(dLng / 2) ** 2;
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function formatDistance(km) {
+  if (km < 1) return `${Math.round(km * 1000)} m`;
+  if (km < 10) return `${km.toFixed(2)} km`;
+  if (km < 100) return `${km.toFixed(1)} km`;
+  return `${Math.round(km).toLocaleString()} km`;
+}
+
+/**
+ * Geoguessr-style scoring: exponential decay where 0km = 5000pts and ~20000km ≈ 0pts.
+ */
+function calculateScore(km) {
+  // Approximate Geoguessr's curve: 5000 * exp(-distance / 2000)
+  const score = 5000 * Math.exp(-km / 2000);
+  return Math.max(0, Math.round(score));
+}
+
+function scoreVerdict(score) {
+  if (score >= 4800) return "🎯 Perfect!";
+  if (score >= 4000) return "🔥 Outstanding!";
+  if (score >= 3000) return "✨ Great job";
+  if (score >= 1500) return "👍 Not bad";
+  if (score >= 500)  return "🤔 Same continent…";
+  return "🌍 Wrong hemisphere";
+}
+
+/* =========================================================================
+ *  MINI MAP (in-game)
+ * ========================================================================= */
+function initMiniMap() {
+  if (miniMap) {
+    miniMap.remove();
+    miniMap = null;
+  }
+  miniMapMarker = null;
+
+  miniMap = L.map("miniMap", {
+    zoomControl: true,
+    attributionControl: false,
+    worldCopyJump: true,
+  }).setView([20, 0], 2);
+
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+    subdomains: "abcd",
+    maxZoom: 19,
+  }).addTo(miniMap);
+
+  miniMap.on("click", (e) => {
+    placeGuessMarker(e.latlng);
+  });
+
+  // Resize map when the hover-expand happens
+  const wrap = $("miniMapWrap");
+  const ro = new ResizeObserver(() => miniMap.invalidateSize());
+  ro.observe(wrap);
+}
+
+function placeGuessMarker(latlng) {
+  state.guess = { lat: latlng.lat, lng: latlng.lng };
+  const icon = L.divIcon({
+    className: "",
+    html: '<div class="pin pin-guess"></div>',
+    iconSize: [28, 28],
+    iconAnchor: [14, 28],
+  });
+  if (miniMapMarker) {
+    miniMapMarker.setLatLng(latlng);
+  } else {
+    miniMapMarker = L.marker(latlng, { icon, draggable: true }).addTo(miniMap);
+    miniMapMarker.on("dragend", (ev) => {
+      const p = ev.target.getLatLng();
+      state.guess = { lat: p.lat, lng: p.lng };
+    });
+  }
+  els.miniMapHint.classList.add("hidden");
+  els.btnGuess.disabled = false;
+  els.guessHint.classList.add("hidden");
+}
+
+/* =========================================================================
+ *  RESULTS MAP
+ * ========================================================================= */
+function showResultsMap(guess, actual) {
+  if (resultMap) {
+    resultMap.remove();
+    resultMap = null;
+  }
+  resultMap = L.map("resultMap", {
+    zoomControl: true,
+    attributionControl: false,
+    worldCopyJump: true,
+  });
+
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+    subdomains: "abcd",
+    maxZoom: 19,
+  }).addTo(resultMap);
+
+  const guessIcon = L.divIcon({
+    className: "",
+    html: '<div class="pin pin-guess"></div>',
+    iconSize: [28, 28],
+    iconAnchor: [14, 28],
+  });
+  const actualIcon = L.divIcon({
+    className: "",
+    html: '<div class="pin pin-actual"></div>',
+    iconSize: [28, 28],
+    iconAnchor: [14, 28],
+  });
+
+  const g = L.marker([guess.lat, guess.lng], { icon: guessIcon }).addTo(resultMap)
+              .bindPopup("<b>Your guess</b>");
+  const a = L.marker([actual.lat, actual.lng], { icon: actualIcon }).addTo(resultMap)
+              .bindPopup(`<b>Actual:</b> ${actual.name}, ${actual.country}`);
+
+  // Dashed connecting line
+  L.polyline(
+    [[guess.lat, guess.lng], [actual.lat, actual.lng]],
+    { color: "#38bdf8", weight: 2, dashArray: "6, 8", opacity: 0.9 }
+  ).addTo(resultMap);
+
+  // Fit bounds with padding
+  const bounds = L.latLngBounds([[guess.lat, guess.lng], [actual.lat, actual.lng]]);
+  resultMap.fitBounds(bounds, { padding: [60, 60], maxZoom: 8 });
+
+  // Ensure proper size on screen show
+  setTimeout(() => resultMap.invalidateSize(), 50);
+}
+
+/* =========================================================================
+ *  ENERGY MODE LOGIC
+ * ========================================================================= */
+function updateEnergyUI() {
+  els.energyValue.textContent = state.energy;
+  const pct = Math.max(0, Math.min(100, state.energy));
+  els.energyFill.style.width = pct + "%";
+  if (state.energy <= 20) {
+    els.energyFill.classList.add("energy-low");
+  } else {
+    els.energyFill.classList.remove("energy-low");
+  }
+}
+
+function deductEnergy(amount) {
+  if (state.mode !== "energy") return;
+  state.energy = Math.max(0, state.energy - amount);
+  updateEnergyUI();
+  if (state.energy === 0) {
+    lockMovement();
+    showToast("Out of energy — time to make your guess!", 3000);
+  }
+}
+
+function lockMovement() {
+  if (!mapillaryViewer) return;
+  // Disable all navigation-related components so the player can only rotate
+  try {
+    mapillaryViewer.deactivateComponent("sequence");
+    mapillaryViewer.deactivateComponent("direction");
+    mapillaryViewer.deactivateComponent("keyboardSequence");
+    mapillaryViewer.deactivateComponent("keyboardNavigation");
+    mapillaryViewer.deactivateComponent("keyboard");
+  } catch (e) { /* component name varies between versions — fine to ignore */ }
+}
+
+/* =========================================================================
+ *  MAPILLARY VIEWER LIFECYCLE
+ * ========================================================================= */
+function destroyMapillary() {
+  if (mapillaryViewer) {
+    try { mapillaryViewer.remove(); } catch (e) {}
+    mapillaryViewer = null;
+  }
+}
+
+async function spawnRound() {
+  state.round += 1;
+  state.guess = null;
+  state.isFirstImageEvent = true;
+
+  if (state.mode === "energy") {
+    state.energy = 100;
+    updateEnergyUI();
+    els.energyHud.classList.remove("hidden");
+  } else {
+    els.energyHud.classList.add("hidden");
+  }
+
+  els.roundNumber.textContent = state.round;
+  els.btnGuess.disabled = true;
+  els.guessHint.classList.remove("hidden");
+  els.miniMapHint.classList.remove("hidden");
+
+  setLoading(true, "Dropping you somewhere on Earth…");
+  showScreen("game");
+
+  // Ensure mini map is mounted *after* its container is visible (so Leaflet measures correctly)
+  initMiniMap();
+
+  // Pick a location and find a Mapillary image nearby
+  state.currentLocation = pickRandomLocation();
+  setLoading(true, "Loading street imagery…");
+
+  let imageId = await findImageNear(state.currentLocation.lat, state.currentLocation.lng);
+
+  // Fallback: try another location if no imagery was found
+  let tries = 0;
+  while (!imageId && tries < 4) {
+    tries += 1;
+    state.currentLocation = pickRandomLocation();
+    setLoading(true, "Searching for a better spot…");
+    imageId = await findImageNear(state.currentLocation.lat, state.currentLocation.lng);
+  }
+
+  if (!imageId) {
+    setLoading(false);
+    showToast("Could not load street imagery. Returning to menu.", 3500);
+    setTimeout(() => showScreen("menu"), 1200);
+    return;
+  }
+
+  state.currentImageId = imageId;
+
+  // Tear down any previous viewer
+  destroyMapillary();
+
+  // Initialize a fresh Mapillary viewer
+  mapillaryViewer = new mapillary.Viewer({
+    accessToken: MAPILLARY_TOKEN,
+    container: "mapillaryViewer",
+    imageId: imageId,
+    component: {
+      cover: false,
+      bearing: true,
+      zoom: true,
+      sequence: true,
+      direction: true,
+    },
+  });
+
+  // Energy hook: every time the player navigates to a new image, charge them
+  mapillaryViewer.on("image", () => {
+    if (state.isFirstImageEvent) {
+      state.isFirstImageEvent = false;
+      setLoading(false);
+      return;
+    }
+    if (state.mode === "energy") {
+      deductEnergy(5);
+    }
+  });
+
+  // Safety: if 'image' event never fires within 10s, drop the loader anyway
+  setTimeout(() => setLoading(false), 10000);
+}
+
+/* =========================================================================
+ *  ROUND END / RESULTS
+ * ========================================================================= */
+function finishRound() {
+  if (!state.guess) {
+    showToast("Place a marker on the map first");
+    return;
+  }
+  const actual = state.currentLocation;
+  const km = haversineDistanceKm(
+    state.guess.lat, state.guess.lng,
+    actual.lat, actual.lng
+  );
+  const score = calculateScore(km);
+  state.totalScore += score;
+
+  // Populate UI
+  els.resultLocationName.textContent = `${actual.name} · ${actual.country}`;
+  els.distanceDisplay.textContent = formatDistance(km);
+  els.distanceQualifier.textContent = km < 1
+    ? "from the actual location — incredible!"
+    : km < 50
+    ? "from the actual location — very close"
+    : "from the actual location";
+  els.aiClueText.textContent = actual.ai_clue;
+  els.funFactText.textContent = actual.fun_fact;
+  els.scorePoints.textContent = score.toLocaleString();
+  els.scoreText.textContent = score;
+  els.scoreVerdict.textContent = scoreVerdict(score);
+
+  // Animate score ring
+  const ringPct = Math.min(100, (score / 5000) * 100);
+  els.scoreRing.setAttribute("stroke-dasharray", `${ringPct.toFixed(1)}, 100`);
+
+  // Render the result map
+  showScreen("results");
+  // tiny tick so the container has dimensions before Leaflet initializes
+  setTimeout(() => showResultsMap(state.guess, actual), 30);
+}
+
+/* =========================================================================
+ *  EVENT WIRING
+ * ========================================================================= */
+function startGame(mode) {
+  state.mode = mode;
+  state.round = 0;
+  state.totalScore = 0;
+  state.recentLocationIndices = [];
+  els.modeLabel.textContent = mode === "energy" ? "Energy" : "Classic";
+  spawnRound();
+}
+
+els.btnClassic.addEventListener("click", () => startGame("classic"));
+els.btnEnergy.addEventListener("click", () => startGame("energy"));
+
+els.btnGuess.addEventListener("click", finishRound);
+
+els.btnNext.addEventListener("click", () => {
+  spawnRound();
+});
+
+els.btnMenu.addEventListener("click", () => {
+  destroyMapillary();
+  showScreen("menu");
+});
+
+els.btnQuit.addEventListener("click", () => {
+  destroyMapillary();
+  showScreen("menu");
+});
+
+// Keyboard shortcut: G to guess, N for next, Esc to menu
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (!els.game.classList.contains("hidden")) {
+      destroyMapillary();
+      showScreen("menu");
+    } else if (!els.results.classList.contains("hidden")) {
+      destroyMapillary();
+      showScreen("menu");
+    }
+  } else if (e.key.toLowerCase() === "g" && !els.game.classList.contains("hidden") && !els.btnGuess.disabled) {
+    finishRound();
+  } else if (e.key.toLowerCase() === "n" && !els.results.classList.contains("hidden")) {
+    spawnRound();
+  }
+});
+
+// Initialize UI
+showScreen("menu");
+</script>
+</body>
+</html>
